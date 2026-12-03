@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI 8-Puzzle Solver</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <div class="brand">
+      <span class="mark"><svg viewBox="0 0 40 40" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="3" fill="#fff"/><rect x="22" y="6" width="12" height="12" rx="3" fill="#fff"/><rect x="6" y="22" width="12" height="12" rx="3" fill="#fff"/><rect x="22" y="22" width="12" height="12" rx="3" fill="#0a84ff"/></svg></span>
+      <div>
+        <h1>AI 8-PUZZLE SOLVER</h1>
+        <p>State-Space Search with BFS, DFS, UCS &amp; DLS</p>
+      </div>
+    </div>
+    <div class="seg" role="radiogroup" aria-label="Thuật toán">
+      <label><input type="radio" name="algo" value="BFS" checked><span>BFS <small>Queue</small></span></label>
+      <label><input type="radio" name="algo" value="DFS"><span>DFS <small>Stack</small></span></label>
+      <label><input type="radio" name="algo" value="UCS"><span>UCS <small>Priority Queue</small></span></label>
+      <label><input type="radio" name="algo" value="DLS"><span>DLS <small>Depth-Limited</small></span></label>
+    </div>
+  </header>
+  <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+
+  <main class="stage">
+    <div class="col">
+            <section class="card">
+        <div id="done" class="done" role="status"><i></i><b>Hoàn thành</b><span id="doneText"></span></div>
+        <h2>Bảng 3×3</h2>
+        <div id="board" class="board"></div>
+        <div class="legend">
+          <span><i class="sw sw-ok"></i> Số đúng vị trí</span>
+          <span><i class="sw sw-tile"></i> Số chưa đúng</span>
+          <span>Đích: 1 2 3 / 4 5 6 / 7 8 (trống)</span>
+        </div>
+        <div class="startrow">
+          <label for="startInput">Bảng ban đầu (9 chữ số, 0 = ô trống)</label>
+          <div class="startbox">
+            <input id="startInput" type="text" maxlength="9" value="413725086" spellcheck="false">
+            <button id="btnApply">Áp dụng</button>
+          </div>
+          <small id="startMsg"></small>
+        </div>
+      </section>
+
+            <section class="card">
+        <h2>Các bước đi <span id="movesCount" class="cnt"></span></h2>
+        <div id="movesBox" class="movesbox"><span id="mDone"></span><span id="mTodo">—</span></div>
+      </section>
+    </div>
+
+        <div class="col">
+      <div class="card">
+        <h2>Điều khiển</h2>
+        <div class="buttons">
+          <button id="btnStart" class="primary">Start</button>
+          <button id="btnPause">Pause</button>
+          <button id="btnResume">Resume</button>
+          <button id="btnStep">Step</button>
+          <button id="btnReset">Reset</button>
+          <button id="btnRandom">Random</button>
+        </div>
+        <div class="speed" id="limitRow" style="display:none">
+          <label for="limitInput">Limit (DLS)</label>
+          <input type="number" id="limitInput" min="0" max="12" value="2" class="limitin">
+        </div>
+        <div class="speed">
+          <label for="speed">Tốc độ</label>
+          <input type="range" id="speed" min="1" max="10" value="6">
+          <b id="speedLabel">6/10</b>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Statistics</h2>
+        <div class="stats">
+          <div><span>Bảng đã duyệt</span><b id="statExplored">0</b></div>
+          <div><span>Frontier lớn nhất</span><b id="statMaxFrontier">0</b></div>
+          <div><span>Độ dài lời giải</span><b id="statLength">—</b></div>
+          <div><span>PATH_COST lời giải</span><b id="statCost">—</b></div>
+          <div><span>Số bước đã đi</span><b id="statMoves">0</b></div>
+          <div><span>PATH_COST đã đi</span><b id="statMoveCost">0</b></div>
+          <div><span>Frontier hiện tại</span><b id="statFrontier">0</b></div>
+          <div><span>Trạng thái</span><b id="statStatus">Ready</b></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Thông tin thuật toán</h2>
+        <div class="infowrap">
+          <div>
+            <div class="minilabel">Bảng đang xét</div>
+            <div id="mini" class="mini"></div>
+          </div>
+          <dl class="info">
+            <dt>Hành động tiếp theo</dt><dd id="infoNext">—</dd>
+            <dt>Độ sâu bảng đang xét</dt><dd id="infoDepth">0</dd>
+            <dt>PATH_COST bảng đang xét</dt><dd id="infoCost">0</dd>
+            <dt id="infoFrontierLabel">Queue đang chờ</dt><dd id="infoFrontier">0</dd>
+            <dt>Hướng ô trống vừa đi</dt><dd id="infoMove">—</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <section class="lower one" id="cardDls" style="display:none">
+    <div class="card">
+      <h2>Bảng DLS theo cô <small>(State · Depth · Action · Next state · Result)</small></h2>
+      <div id="bangDlsBox" class="dlsbox"><table id="bangDls" class="satgc dlstable"></table></div>
+    </div>
+  </section>
+
+  <section class="lower one">
+    <div class="card">
+      <h2>Execution Logs</h2>
+      <pre id="logBox" class="log"></pre>
+    </div>
+  </section>
+
+    <section class="formal">
+    <div class="card">
+      <h2>(S, A, T, G, C)</h2>
+      <table class="satgc">
+        <thead>
+          <tr><th>Ký hiệu</th><th>Tên</th><th>Giá trị hiện tại</th></tr>
+        </thead>
+        <tbody>
+          <tr><td class="sym">S</td><td>Initial State <small>(trạng thái ban đầu)</small></td><td id="fS" class="live">—</td></tr>
+          <tr><td class="sym">A</td><td>Actions <small>(hành động)</small></td><td id="fA" class="live">—</td></tr>
+          <tr><td class="sym">T</td><td>Transition model <small>(mô hình chuyển trạng thái)</small></td><td id="fT" class="live">—</td></tr>
+          <tr><td class="sym">G</td><td>Goal test <small>(kiểm tra đích)</small></td><td id="fG" class="live">—</td></tr>
+          <tr><td class="sym">C</td><td>Path Cost <small>(chi phí đường đi: U, D = 1 · L, R = 2)</small></td><td id="fC" class="live">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+  <script src="script.js"></script>
+</body>
+</html>
