@@ -191,8 +191,18 @@ class App:
 
     def doi_case(self):
         self.dung()
+        # Hàm này chạy khi bạn chọn một trường hợp trên giao diện.
+
+        # 1. Bạn chọn bài "8 Puzzle" -> lop = EightPuzzleProblem (class bên problem.py)
+        #                               cac_case = PUZZLE_CASES (danh sách các bàn cờ)
         lop, cac_case = PROBLEMS[self.bai.get()]
+
+        # 2. Lấy đúng bàn cờ bạn chọn, vd: (1, 2, 3, 4, 0, 6, 7, 5, 8)
         self.state_dau = cac_case[self.case.get()]
+
+        # 3. Tạo bài toán với bàn cờ đó. Dòng này giống như viết:
+        #       self.problem = EightPuzzleProblem((1, 2, 3, 4, 0, 6, 7, 5, 8))
+        #    Python sẽ tự chạy hàm __init__ bên problem.py.
         self.problem = lop(self.state_dau)
         self.xoa_ket_qua()
         self.ve(self.state_dau)
