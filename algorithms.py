@@ -1,5 +1,7 @@
 
 import heapq
+import math
+import random
 from collections import deque
 
 
@@ -147,5 +149,123 @@ def RBFS_REC(problem, node, f_limit):
         if result != 'failure': return result, best.f
 
 
+def HILL_CLIMBING(problem, log=None):
+    if log is None: log = []
+    current = problem.initial
+    while True:
+        neighbors = []
+        for a in problem.actions(current):
+            s = problem.result(current, a)
+            if s != current:
+                neighbors.append((s, problem.value_hc(s)))
+        neighbor = neighbors[0]
+        for n in neighbors:
+            if n[1] > neighbor[1]: neighbor = n
+        if neighbor[1] <= problem.value_hc(current):
+            log.append((current, neighbors, None))
+            return current
+        log.append((current, neighbors, neighbor[0]))
+        current = neighbor[0]
+
+
+def LOCAL_BEAM_SEARCH(problem, k, states=None, log=None):
+    if log is None: log = []
+    if states is None:
+        states = [problem.random_state() for _ in range(k)]
+    while True:
+        for s in states:
+            if problem.is_goal(s):
+                log.append((states, [], [s]))
+                return s
+        successors = []
+        for s in states:
+            for a in problem.actions(s):
+                s2 = problem.result(s, a)
+                if s2 != s and s2 not in successors:
+                    successors.append(s2)
+        if not successors:
+            log.append((states, [], []))
+            return 'failure'
+        successors.sort(key=lambda n: problem.value(n), reverse=True)
+        best = successors[:k]
+        log.append((states, [(s, problem.value(s)) for s in successors], best))
+        states = best
+
+
+def SIMULATED_ANNEALING(problem, T=3, T_min=0.1, log=None):
+    if log is None: log = []
+    current = problem.initial
+    while T >= T_min:
+        successors = []
+        for a in problem.actions(current):
+            s = problem.result(current, a)
+            if s != current:
+                successors.append(s)
+        next = random.choice(successors)
+        delta = problem.value(next) - problem.value(current)
+        if delta > 0:
+            log.append((T, current, next, delta, 1, None, True))
+            current = next
+        else:
+            P = math.exp(delta / T)
+            r = random.random()
+            log.append((T, current, next, delta, P, r, r < P))
+            if r < P:
+                current = next
+        T = T * 0.9
+    return current
+
+
+def AND_OR_GRAPH_SEARCH(problem):
+    return OR_SEARCH(problem.initial, problem, [])
+
+
+def OR_SEARCH(state, problem, path):
+    if problem.is_goal(state):
+        return []
+    if state in path:
+        return 'failure'
+    for action in problem.actions(state):
+        plan = AND_SEARCH(problem.results(state, action), problem, path + [state])
+        if plan != 'failure':
+            return [action, plan]
+    return 'failure'
+
+
+def AND_SEARCH(states, problem, path):
+    conditional_plan = {}
+    for s in states:
+        plan = OR_SEARCH(s, problem, path)
+        if plan == 'failure':
+            return 'failure'
+        conditional_plan[s] = plan
+    return conditional_plan
+
+
+def BELIEF_BFS(problem, log=None):
+    if log is None: log = []
+    if problem.is_goal(problem.initial):
+        return []
+    frontier = deque([problem.initial])
+    path = {problem.initial: []}
+    explored = set()
+    log.append((None, list(frontier), list(explored), None))
+    while frontier:
+        node = frontier.popleft()
+        explored.add(node)
+        for action in problem.actions(node):
+            child = problem.result(node, action)
+            if child not in explored and child not in frontier:
+                path[child] = path[node] + [action]
+                if problem.is_goal(child):
+                    log.append((node, list(frontier), list(explored), child))
+                    return path[child]
+                frontier.append(child)
+        log.append((node, list(frontier), list(explored), None))
+    return 'failure'
+
+
 UNINFORMED = {'BFS': BFS, 'DFS': DFS, 'UCS': UCS, 'DLS': DLS, 'IDS': IDS}
 INFORMED = {'Greedy': GREEDY_BEST_FIRST, 'A*': A_STAR, 'RBFS': RBFS}
+LOCAL = {'Hill-climbing': HILL_CLIMBING, 'Beam search': LOCAL_BEAM_SEARCH, 'Annealing': SIMULATED_ANNEALING}
+COMPLEX = {'AND-OR': AND_OR_GRAPH_SEARCH, 'Belief state': BELIEF_BFS}

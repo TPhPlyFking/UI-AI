@@ -3,10 +3,13 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from problem import PROBLEMS
-from algorithms import Node, SOLUTION, UNINFORMED, INFORMED
+from problem import PROBLEMS, BEAM_K, BEAM_CASES, BELIEF_CASES, BeliefVacuumProblem
+from algorithms import Node, SOLUTION, UNINFORMED, INFORMED, LOCAL, COMPLEX
 
-NHOM = {'Uninformed search': UNINFORMED, 'Informed search': INFORMED}
+NHOM = {'Uninformed search': UNINFORMED, 'Informed search': INFORMED,
+        'Local search': LOCAL, 'Complex environments': COMPLEX}
+NHOM_MOI = ('Local search', 'Complex environments')
+BAI_HUT_BUI = 'Máy hút bụi 2 phòng A/B'
 
 BG = '#d4d4d8'
 CARD = '#e9e9ec'
@@ -20,6 +23,14 @@ DUST = '#57534e'
 FONT = 'Segoe UI'
 
 THUAT_TOAN = {**UNINFORMED, **INFORMED}
+
+
+def gon(state):
+    return ''.join(str(x) for x in state)
+
+
+def gon_belief(belief):
+    return '{' + ', '.join(sorted(gon(s) for s in belief)) + '}'
 
 
 class DemProblem:
@@ -66,6 +77,10 @@ class App:
         self.busy = False
         self.problem = None
         self.state_dau = None
+        self.bang_mode = False
+        self.ham_value = None
+        self.ten_belief = {}
+        self.belief_case = tk.StringVar(value=list(BELIEF_CASES)[0])
         self.build()
         self.doi_bai()
 
@@ -81,6 +96,9 @@ class App:
         st.map('TButton', background=[('active', BTN_DAM), ('disabled', '#a9abb0')])
         st.configure('TCombobox', fieldbackground=CARD, background=CARD)
         st.configure('Horizontal.TScale', background=BG, troughcolor='#b4b6bb')
+        st.configure('Treeview', background=CARD, fieldbackground=CARD, foreground=INK, rowheight=22, borderwidth=0)
+        st.map('Treeview', background=[('selected', BTN_DAM)], foreground=[('selected', 'white')])
+        st.configure('Treeview.Heading', background=BTN, foreground='white', font=(FONT, 10, 'bold'))
         self.root.columnconfigure(0, weight=1)
         left = ttk.Frame(self.root, padding=10)
         left.grid(row=0, column=0, sticky='n')
@@ -124,14 +142,19 @@ class App:
         gr = ttk.Frame(box)
         gr.pack(fill='x')
         ttk.Label(gr, text='Loại tìm kiếm:').pack(side='left')
-        self.cb_nhom = ttk.Combobox(gr, textvariable=self.nhom, values=list(NHOM), state='readonly', width=20)
+        self.cb_nhom = ttk.Combobox(gr, textvariable=self.nhom, values=list(NHOM), state='readonly', width=22)
         self.cb_nhom.pack(side='left', padx=4)
-        self.cb_nhom.bind('<<ComboboxSelected>>', lambda e: self.tao_nut_thuat_toan())
+        self.cb_nhom.bind('<<ComboboxSelected>>', lambda e: self.doi_nhom())
         self.khung_nut = ttk.Frame(box)
         self.khung_nut.pack(fill='x', pady=(6, 0))
         self.hang_limit = ttk.Frame(box)
         ttk.Label(self.hang_limit, text='Giới hạn độ sâu l (DLS):').pack(side='left')
         tk.Spinbox(self.hang_limit, from_=0, to=30, width=5, textvariable=self.limit).pack(side='left', padx=4)
+        self.hang_belief = ttk.Frame(box)
+        ttk.Label(self.hang_belief, text='Case belief:').pack(side='left')
+        cb_belief = ttk.Combobox(self.hang_belief, textvariable=self.belief_case, values=list(BELIEF_CASES), state='readonly', width=38)
+        cb_belief.pack(side='left', padx=4)
+        cb_belief.bind('<<ComboboxSelected>>', lambda e: self.doi_case())
         self.btn_all = ttk.Button(box, text='So sánh tất cả', command=self.so_sanh)
         self.btn_all.pack(side='bottom', fill='x', pady=(6, 0))
         self.cac_nut = []
@@ -147,9 +170,23 @@ class App:
         self.lbl_action = self.nhan(info, '')
         self.lbl_action.config(font=(FONT, 10, 'bold'))
 
-        ttk.Label(right, text='Chuỗi hành động (bấm vào dòng để xem bước đó):').pack(anchor='w')
+        self.lbl_ds = ttk.Label(right, text='Chuỗi hành động (bấm vào dòng để xem bước đó):')
+        self.lbl_ds.pack(anchor='w')
         lf = ttk.Frame(right)
         lf.pack(fill='both', expand=True)
+        self.lf = lf
+        self.lf_bang = ttk.Frame(right, width=560, height=300)
+        self.lf_bang.grid_propagate(False)
+        self.lf_bang.grid_rowconfigure(0, weight=1)
+        self.lf_bang.grid_columnconfigure(0, weight=1)
+        self.tree = ttk.Treeview(self.lf_bang, show='headings', selectmode='browse')
+        vsb = ttk.Scrollbar(self.lf_bang, command=self.tree.yview)
+        hsb = ttk.Scrollbar(self.lf_bang, orient='horizontal', command=self.tree.xview)
+        self.tree.config(yscrollcommand=vsb.set, xscrollcommand=hsb.set)
+        self.tree.grid(row=0, column=0, sticky='nsew')
+        vsb.grid(row=0, column=1, sticky='ns')
+        hsb.grid(row=1, column=0, sticky='ew')
+        self.tree.bind('<<TreeviewSelect>>', self.chon_hang)
         self.listbox = tk.Listbox(lf, height=14, width=46, font=('Consolas', 10), exportselection=False, activestyle='none',
                                   bg=CARD, fg=INK, relief='flat', highlightthickness=0, selectbackground=BTN_DAM, selectforeground='white')
         sb = ttk.Scrollbar(lf, command=self.listbox.yview)
@@ -167,16 +204,45 @@ class App:
         self.cac_nut = []
         cac_ten = list(NHOM[self.nhom.get()])
         for i, ten in enumerate(cac_ten):
-            nut = ttk.Button(self.khung_nut, text=ten, width=10, command=lambda t=ten: self.chon_chay(t))
+            nut = ttk.Button(self.khung_nut, text=ten, width=max(10, len(ten) + 2), command=lambda t=ten: self.chon_chay(t))
             nut.grid(row=i // 3, column=i % 3, padx=3, pady=3)
             self.cac_nut.append(nut)
         self.hang_limit.pack_forget()
+        self.hang_belief.pack_forget()
+        self.btn_all.pack_forget()
+        if self.nhom.get() not in NHOM_MOI:
+            self.btn_all.pack(side='bottom', fill='x', pady=(6, 0))
+        if 'Belief state' in cac_ten:
+            self.hang_belief.pack(fill='x', pady=(4, 0))
         if 'DLS' in cac_ten:
             self.hang_limit.pack(fill='x', pady=(4, 0), before=self.btn_all)
 
+    def doi_nhom(self):
+        self.dung()
+        self.tao_nut_thuat_toan()
+        self.hien_khung(self.nhom.get() == 'Local search')
+        self.xoa_ket_qua()
+        self.ve(self.state_dau)
+
+    def hien_khung(self, bang):
+        self.lf.pack_forget()
+        self.lf_bang.pack_forget()
+        if bang:
+            self.lbl_ds.config(text='Bảng từng vòng (bấm vào dòng để xem vòng đó):')
+            self.lf_bang.pack(fill='both', expand=True)
+        else:
+            if self.nhom.get() == 'Complex environments':
+                self.lbl_ds.config(text='Cây kế hoạch:')
+            else:
+                self.lbl_ds.config(text='Chuỗi hành động (bấm vào dòng để xem bước đó):')
+            self.lf.pack(fill='both', expand=True)
+
     def chon_chay(self, ten):
         self.algo.set(ten)
-        self.chay()
+        if self.nhom.get() in NHOM_MOI:
+            self.chay_moi(ten)
+        else:
+            self.chay()
 
     def nhan(self, cha, chu):
         lb = ttk.Label(cha, text=chu)
@@ -191,18 +257,11 @@ class App:
 
     def doi_case(self):
         self.dung()
-        # Hàm này chạy khi bạn chọn một trường hợp trên giao diện.
 
-        # 1. Bạn chọn bài "8 Puzzle" -> lop = EightPuzzleProblem (class bên problem.py)
-        #                               cac_case = PUZZLE_CASES (danh sách các bàn cờ)
         lop, cac_case = PROBLEMS[self.bai.get()]
 
-        # 2. Lấy đúng bàn cờ bạn chọn, vd: (1, 2, 3, 4, 0, 6, 7, 5, 8)
         self.state_dau = cac_case[self.case.get()]
 
-        # 3. Tạo bài toán với bàn cờ đó. Dòng này giống như viết:
-        #       self.problem = EightPuzzleProblem((1, 2, 3, 4, 0, 6, 7, 5, 8))
-        #    Python sẽ tự chạy hàm __init__ bên problem.py.
         self.problem = lop(self.state_dau)
         self.xoa_ket_qua()
         self.ve(self.state_dau)
@@ -213,6 +272,9 @@ class App:
         self.actions = []
         self.step = 0
         self.listbox.delete(0, 'end')
+        self.tree.delete(*self.tree.get_children())
+        self.bang_mode = False
+        self.ten_belief = {}
         self.lbl_algo.config(text='Thuật toán: -')
         self.lbl_step.config(text='Bước: 0 / 0')
         self.lbl_cost.config(text='Chi phí: 0 / 0')
@@ -222,7 +284,9 @@ class App:
         self.status.config(text='')
 
     def ve(self, state):
-        if self.bai.get() == '8 Puzzle':
+        if isinstance(state, frozenset):
+            self.ve_belief(state)
+        elif self.bai.get() == '8 Puzzle':
             self.ve_puzzle(state)
         else:
             self.ve_hut_bui(state)
@@ -244,6 +308,25 @@ class App:
                 cv.create_oval(x0 + 45, 150, x0 + 145, 250, fill=BTN_DAM, outline='#1f2125', width=3)
                 cv.create_oval(x0 + 82, 187, x0 + 108, 213, fill='white', outline='')
         cv.create_text(220, 25, text='State = (%s, %s, %s)' % state, font=('Consolas', 12), fill=MUTED)
+
+    def ve_belief(self, belief):
+        cv = self.canvas
+        cv.delete('all')
+        cv.create_text(220, 16, text='Belief gồm %d trạng thái' % len(belief), font=(FONT, 11, 'bold'), fill=INK)
+        for k, state in enumerate(sorted(belief)):
+            x0 = 14 + (k % 2) * 214
+            y0 = 34 + (k // 2) * 86
+            for i, ten in enumerate(['A', 'B']):
+                bang = state[1 + i]
+                x = x0 + i * 82
+                cv.create_rectangle(x, y0, x + 78, y0 + 62, fill=DIRTY if bang == 'D' else CLEAN, outline='#6c7078', width=2)
+                cv.create_text(x + 6, y0 + 4, anchor='nw', text=ten, font=(FONT, 9, 'bold'), fill=INK)
+                if bang == 'D':
+                    for dx, dy in [(20, 44), (58, 50), (46, 24)]:
+                        cv.create_oval(x + dx - 3, y0 + dy - 3, x + dx + 3, y0 + dy + 3, fill=DUST, outline='')
+                if state[0] == ten:
+                    cv.create_oval(x + 25, y0 + 17, x + 53, y0 + 45, fill=BTN_DAM, outline='#1f2125', width=2)
+            cv.create_text(x0 + 172, y0 + 31, anchor='w', text=gon(state), font=('Consolas', 11, 'bold'), fill=INK)
 
     def ve_puzzle(self, state):
         cv = self.canvas
@@ -334,6 +417,158 @@ class App:
         self.goto(0)
         self.play()
 
+    def chay_moi(self, ten):
+        if self.busy:
+            return
+        ten_bai = self.bai.get()
+        lop, cac_case = PROBLEMS[ten_bai]
+        self.xoa_ket_qua()
+        if ten == 'Beam search':
+            dau = BEAM_CASES[ten_bai]
+            self.problem = lop(dau[0])
+            self.ve(dau[0])
+        elif ten == 'Belief state':
+            dau = None
+            self.problem = BeliefVacuumProblem(BELIEF_CASES[self.belief_case.get()])
+            self.ve(self.problem.initial)
+        else:
+            dau = None
+            if ten_bai != BAI_HUT_BUI:
+                self.status.config(text='%s chỉ chạy trên bài máy hút bụi.' % ten)
+                return
+            self.problem = lop(self.state_dau)
+            self.ve(self.state_dau)
+        problem = self.problem
+
+        def viec():
+            log = []
+            t0 = time.perf_counter()
+            if ten == 'Hill-climbing':
+                ket_qua = LOCAL['Hill-climbing'](problem, log)
+            elif ten == 'Beam search':
+                ket_qua = LOCAL['Beam search'](problem, BEAM_K, dau, log)
+            elif ten == 'Annealing':
+                ket_qua = LOCAL['Annealing'](problem, log=log)
+            elif ten == 'Belief state':
+                ket_qua = COMPLEX['Belief state'](problem, log)
+            else:
+                ket_qua = COMPLEX['AND-OR'](problem)
+            return ket_qua, log, (time.perf_counter() - t0) * 1000
+
+        self.chay_nen(viec, lambda ra: self.hien_moi(ten, *ra), 'Đang chạy ' + ten + '...')
+
+    def hien_moi(self, ten, ket_qua, log, ms):
+        self.lbl_algo.config(text='Thuật toán: ' + ten)
+        self.lbl_time.config(text='Thời gian: %.1f ms' % ms)
+        if ten == 'AND-OR':
+            self.hien_khung(False)
+            self.hien_and_or(ket_qua)
+            return
+        self.hien_khung(True)
+        self.lbl_nodes.config(text='Số vòng: %d' % len(log))
+        if ten == 'Belief state':
+            ten_belief = {}
+
+            def dat_ten(b):
+                if b in ten_belief:
+                    return ten_belief[b]
+                ten_belief[b] = chr(ord('A') + len(ten_belief))
+                return ten_belief[b] + ' = ' + gon_belief(b)
+
+            cot = [('node', 'Node', 110), ('frontier', 'Frontier', 470), ('explored', 'Explored', 190)]
+            hang = []
+            states = []
+            for node, frontier, explored, dich in log:
+                cot_node = '-' if node is None else ten_belief[node]
+                cot_frontier = ', '.join(dat_ten(b) for b in frontier)
+                cot_explored = ', '.join(sorted(ten_belief[b] for b in explored))
+                hang.append((cot_node, cot_frontier, cot_explored))
+                if node is None:
+                    states.append(self.problem.initial)
+                else:
+                    states.append(node)
+                if dich is not None:
+                    hang.append((dat_ten(dich) + '  (đích)', cot_frontier, cot_explored))
+                    states.append(dich)
+            self.ten_belief = ten_belief
+            if ket_qua == 'failure':
+                ket = 'failure'
+            else:
+                ket = 'kế hoạch: %s -> %s' % (', '.join(ket_qua), gon_belief(states[-1]))
+            self.lbl_nodes.config(text='Số belief đã sinh: %d' % len(ten_belief))
+        elif ten == 'Hill-climbing':
+            self.ham_value = self.problem.value_hc
+            cot = [('vong', 'Vòng', 45), ('hien_tai', 'Hiện tại (value)', 110), ('hang_xom', 'Hàng xóm (value)', 270), ('chon', 'Được chọn', 90)]
+            hang = []
+            states = []
+            for i, (cur, neighbors, chon) in enumerate(log):
+                hang.append((i + 1, '%s (%d)' % (gon(cur), self.ham_value(cur)),
+                             '  '.join('%s (%d)' % (gon(s), v) for s, v in neighbors),
+                             gon(chon) if chon else 'dừng'))
+                states.append(cur)
+            ket = 'cực đại cục bộ: %s' % gon(ket_qua)
+        elif ten == 'Beam search':
+            self.ham_value = self.problem.value
+            cot = [('vong', 'Vòng', 45), ('hien_tai', 'Trạng thái hiện tại', 170), ('hang_xom', 'Successors (value)', 300), ('chon', 'k trạng thái tốt nhất', 170)]
+            hang = []
+            states = []
+            for i, (cur, succ, chon) in enumerate(log):
+                hang.append((i + 1, '  '.join('%s (%d)' % (gon(s), self.ham_value(s)) for s in cur),
+                             '  '.join('%s (%d)' % (gon(s), v) for s, v in succ),
+                             '  '.join(gon(s) for s in chon)))
+                states.append(cur[0])
+            if ket_qua != 'failure':
+                states[-1] = ket_qua
+                ket = 'đích: %s' % gon(ket_qua)
+            else:
+                ket = 'failure'
+        else:
+            self.ham_value = self.problem.value
+            cot = [('vong', 'T', 55), ('hien_tai', 'current -> next', 190), ('hang_xom', 'delta', 50), ('chon', 'P', 60), ('r', 'r', 60), ('kq', 'Kết quả', 90)]
+            hang = []
+            states = []
+            for T, cur, nxt, delta, P, r, nhan in log:
+                hang.append(('%.3f' % T, '%s -> %s' % (gon(cur), gon(nxt)), delta, '%.3f' % P,
+                             '-' if r is None else '%.3f' % r, 'nhận' if nhan else 'không nhận'))
+                states.append(cur)
+            states.append(ket_qua)
+            ket = 'trạng thái cuối: %s' % gon(ket_qua)
+        self.tree.config(columns=[c[0] for c in cot])
+        for ma, tieu_de, rong in cot:
+            self.tree.heading(ma, text=tieu_de)
+            self.tree.column(ma, width=rong, stretch=False, anchor='w')
+        for h in hang:
+            self.tree.insert('', 'end', values=h)
+        self.states = states
+        self.actions = [''] * (len(states) - 1)
+        self.costs = [0] * len(states)
+        self.bang_mode = True
+        self.status.config(text='%s: %d vòng, %s' % (ten, len(log), ket))
+        self.goto(0)
+        self.play()
+
+    def hien_and_or(self, ket_qua):
+        self.lbl_step.config(text='')
+        self.lbl_cost.config(text='')
+        self.lbl_nodes.config(text='')
+        if ket_qua == 'failure':
+            self.status.config(text='AND-OR: failure')
+            return
+        ds = []
+        self.dong_cay(self.state_dau, ket_qua, '', ds)
+        self.listbox.insert('end', *ds)
+        self.status.config(text='AND-OR: tìm được kế hoạch có điều kiện')
+
+    def dong_cay(self, state, plan, lui, ds):
+        if plan == []:
+            ds.append('%sOR %s: đích, kế hoạch rỗng' % (lui, gon(state)))
+            return
+        action, ands = plan
+        ds.append('%sOR %s: chọn %s' % (lui, gon(state), action))
+        ds.append('%s  AND: xét %d kết quả' % (lui, len(ands)))
+        for s, p in ands.items():
+            self.dong_cay(s, p, lui + '    ', ds)
+
     def so_sanh(self):
         if self.busy:
             return
@@ -375,6 +610,26 @@ class App:
         self.ve(self.states[i])
         tong = len(self.actions)
         self.lbl_step.config(text='Bước: %d / %d' % (i, tong))
+        if self.bang_mode and self.ten_belief:
+            b = self.states[i]
+            self.lbl_cost.config(text='Số trạng thái trong belief: %d' % len(b))
+            ket = '   (đích)' if i == tong else ''
+            self.lbl_action.config(text='Đang xét %s = %s%s' % (self.ten_belief[b], gon_belief(b), ket))
+            hang = self.tree.get_children()
+            if not tu_danh_sach:
+                self.tree.selection_set(hang[i])
+            self.tree.see(hang[i])
+            return
+        if self.bang_mode:
+            self.lbl_cost.config(text='Value: %d' % self.ham_value(self.states[i]))
+            ket = '   (kết thúc)' if i == tong else ''
+            self.lbl_action.config(text='Trạng thái: %s%s' % (gon(self.states[i]), ket))
+            hang = self.tree.get_children()
+            if i < len(hang):
+                if not tu_danh_sach:
+                    self.tree.selection_set(hang[i])
+                self.tree.see(hang[i])
+            return
         self.lbl_cost.config(text='Chi phí: %d / %d' % (self.costs[i], self.costs[-1]))
         if i == 0:
             self.lbl_action.config(text='Bắt đầu: ' + str(self.states[0]))
@@ -385,6 +640,12 @@ class App:
             self.listbox.selection_clear(0, 'end')
             self.listbox.selection_set(i)
         self.listbox.see(i)
+
+    def chon_hang(self, _):
+        chon = self.tree.selection()
+        if chon and self.states and self.tree.index(chon[0]) != self.step:
+            self.dung()
+            self.goto(self.tree.index(chon[0]), tu_danh_sach=True)
 
     def chon_dong(self, _):
         chon = self.listbox.curselection()
