@@ -265,7 +265,118 @@ def BELIEF_BFS(problem, log=None):
     return 'failure'
 
 
+def SAO_CHEP(domains):
+    return {var: list(domains[var]) for var in domains}
+
+
+def BACKTRACKING_SEARCH(csp, log=None):
+    if log is None: log = []
+    log.append((None, None, 'bắt đầu', {}, SAO_CHEP(csp.domains)))
+    return BACKTRACK({}, csp, log)
+
+
+def SELECT_UNASSIGNED_VARIABLE(assignment, csp):
+    for var in csp.variables:
+        if var not in assignment:
+            return var
+
+
+def ORDER_DOMAIN_VALUES(var, assignment, csp):
+    return csp.domains[var]
+
+
+def BACKTRACK(assignment, csp, log):
+    if csp.is_complete(assignment):
+        return assignment
+    var = SELECT_UNASSIGNED_VARIABLE(assignment, csp)
+    for value in ORDER_DOMAIN_VALUES(var, assignment, csp):
+        if csp.is_consistent(var, value, assignment):
+            assignment[var] = value
+            log.append((var, value, 'nhận', dict(assignment), SAO_CHEP(csp.domains)))
+            result = BACKTRACK(assignment, csp, log)
+            if result != 'failure':
+                return result
+            del assignment[var]
+            log.append((var, value, 'quay lui', dict(assignment), SAO_CHEP(csp.domains)))
+        else:
+            log.append((var, value, 'vi phạm', dict(assignment), SAO_CHEP(csp.domains)))
+    return 'failure'
+
+
+def FC_SEARCH(csp, log=None):
+    if log is None: log = []
+    log.append((None, None, 'bắt đầu', {}, SAO_CHEP(csp.domains)))
+    return FC_BACKTRACK({}, csp, log)
+
+
+def INFERENCE(csp, var, value, assignment):
+    inferences = []
+    for n in csp.neighbors[var]:
+        if n not in assignment and value in csp.domains[n]:
+            if len(csp.domains[n]) == 1:
+                return 'failure'
+            inferences.append(n)
+    return inferences
+
+
+def FC_BACKTRACK(assignment, csp, log):
+    if csp.is_complete(assignment):
+        return assignment
+    var = SELECT_UNASSIGNED_VARIABLE(assignment, csp)
+    for value in ORDER_DOMAIN_VALUES(var, assignment, csp):
+        if csp.is_consistent(var, value, assignment):
+            assignment[var] = value
+            ket_qua = 'miền rỗng'
+            inferences = INFERENCE(csp, var, value, assignment)
+            if inferences != 'failure':
+                old = {n: list(csp.domains[n]) for n in inferences}
+                for n in inferences:
+                    csp.domains[n].remove(value)
+                log.append((var, value, 'nhận', dict(assignment), SAO_CHEP(csp.domains)))
+                result = FC_BACKTRACK(assignment, csp, log)
+                if result != 'failure':
+                    return result
+                for n in inferences:
+                    csp.domains[n] = old[n]
+                ket_qua = 'quay lui'
+            del assignment[var]
+            log.append((var, value, ket_qua, dict(assignment), SAO_CHEP(csp.domains)))
+        else:
+            log.append((var, value, 'vi phạm', dict(assignment), SAO_CHEP(csp.domains)))
+    return 'failure'
+
+
+def AC_3(csp, log=None):
+    if log is None: log = []
+    queue = list(csp.arcs)
+    log.append((None, [], SAO_CHEP(csp.domains), list(queue)))
+    while queue:
+        xi, xj = queue.pop(0)
+        cu = list(csp.domains[xi])
+        if RM_INCONSISTENT_VALUES(csp, xi, xj):
+            for xk in csp.neighbors[xi]:
+                if (xk, xi) not in queue:
+                    queue.append((xk, xi))
+        xoa = [x for x in cu if x not in csp.domains[xi]]
+        log.append(((xi, xj), xoa, SAO_CHEP(csp.domains), list(queue)))
+    return csp.domains
+
+
+def RM_INCONSISTENT_VALUES(csp, xi, xj):
+    removed = False
+    for x in list(csp.domains[xi]):
+        found = False
+        for y in csp.domains[xj]:
+            if csp.is_consistent(xi, x, xj, y):
+                found = True
+        if not found:
+            csp.domains[xi].remove(x)
+            removed = True
+    return removed
+
+
 UNINFORMED = {'BFS': BFS, 'DFS': DFS, 'UCS': UCS, 'DLS': DLS, 'IDS': IDS}
 INFORMED = {'Greedy': GREEDY_BEST_FIRST, 'A*': A_STAR, 'RBFS': RBFS}
 LOCAL = {'Hill-climbing': HILL_CLIMBING, 'Beam search': LOCAL_BEAM_SEARCH, 'Annealing': SIMULATED_ANNEALING}
 COMPLEX = {'AND-OR': AND_OR_GRAPH_SEARCH, 'Belief state': BELIEF_BFS}
+CSP = {'Backtracking': BACKTRACKING_SEARCH, 'Forward checking': FC_SEARCH, 'AC-3': AC_3}

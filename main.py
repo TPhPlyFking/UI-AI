@@ -3,12 +3,12 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from problem import PROBLEMS, BEAM_K, BEAM_CASES, BELIEF_CASES, BeliefVacuumProblem
-from algorithms import Node, SOLUTION, UNINFORMED, INFORMED, LOCAL, COMPLEX
+from problem import PROBLEMS, BEAM_K, BEAM_CASES, BELIEF_CASES, BeliefVacuumProblem, MapProblem, ABKProblem
+from algorithms import Node, SOLUTION, UNINFORMED, INFORMED, LOCAL, COMPLEX, CSP
 
 NHOM = {'Uninformed search': UNINFORMED, 'Informed search': INFORMED,
-        'Local search': LOCAL, 'Complex environments': COMPLEX}
-NHOM_MOI = ('Local search', 'Complex environments')
+        'Local search': LOCAL, 'Complex environments': COMPLEX, 'Constraint satisfaction': CSP}
+NHOM_MOI = ('Local search', 'Complex environments', 'Constraint satisfaction')
 BAI_HUT_BUI = 'Máy hút bụi 2 phòng A/B'
 
 BG = '#d4d4d8'
@@ -21,6 +21,9 @@ DIRTY = '#a8a29a'
 CLEAN = '#e6e8ea'
 DUST = '#57534e'
 FONT = 'Segoe UI'
+MAU = {'R': '#c0564f', 'G': '#5b9365', 'B': '#4f7db3'}
+VI_TRI = {'WA': (65, 160), 'NT': (185, 70), 'SA': (200, 200), 'Q': (320, 90), 'NSW': (365, 200), 'V': (275, 300), 'T': (385, 310),
+          'A': (220, 80), 'B': (90, 270), 'K': (350, 270)}
 
 THUAT_TOAN = {**UNINFORMED, **INFORMED}
 
@@ -31,6 +34,10 @@ def gon(state):
 
 def gon_belief(belief):
     return '{' + ', '.join(sorted(gon(s) for s in belief)) + '}'
+
+
+def gon_mien(mien):
+    return '{' + ','.join(str(x) for x in mien) + '}'
 
 
 class DemProblem:
@@ -108,9 +115,9 @@ class App:
         top = ttk.Frame(left)
         top.pack(fill='x')
         ttk.Label(top, text='Bài toán:').pack(side='left')
-        cb_bai = ttk.Combobox(top, textvariable=self.bai, values=list(PROBLEMS), state='readonly', width=24)
-        cb_bai.pack(side='left', padx=4)
-        cb_bai.bind('<<ComboboxSelected>>', lambda e: self.doi_bai())
+        self.cb_bai = ttk.Combobox(top, textvariable=self.bai, values=list(PROBLEMS), state='readonly', width=24)
+        self.cb_bai.pack(side='left', padx=4)
+        self.cb_bai.bind('<<ComboboxSelected>>', lambda e: self.doi_bai())
         ttk.Label(top, text='Case:').pack(side='left', padx=(10, 0))
         self.cb_case = ttk.Combobox(top, textvariable=self.case, state='readonly', width=30)
         self.cb_case.pack(side='left', padx=4)
@@ -220,9 +227,16 @@ class App:
     def doi_nhom(self):
         self.dung()
         self.tao_nut_thuat_toan()
-        self.hien_khung(self.nhom.get() == 'Local search')
+        la_csp = self.nhom.get() == 'Constraint satisfaction'
+        self.hien_khung(self.nhom.get() == 'Local search' or la_csp)
         self.xoa_ket_qua()
-        self.ve(self.state_dau)
+        self.cb_bai.config(state='disabled' if la_csp else 'readonly')
+        self.cb_case.config(state='disabled' if la_csp else 'readonly')
+        if la_csp:
+            self.problem = MapProblem()
+            self.ve(self.csp_dau())
+        else:
+            self.ve(self.state_dau)
 
     def hien_khung(self, bang):
         self.lf.pack_forget()
@@ -286,6 +300,8 @@ class App:
     def ve(self, state):
         if isinstance(state, frozenset):
             self.ve_belief(state)
+        elif isinstance(state, dict):
+            self.ve_csp(state)
         elif self.bai.get() == '8 Puzzle':
             self.ve_puzzle(state)
         else:
@@ -327,6 +343,38 @@ class App:
                 if state[0] == ten:
                     cv.create_oval(x + 25, y0 + 17, x + 53, y0 + 45, fill=BTN_DAM, outline='#1f2125', width=2)
             cv.create_text(x0 + 172, y0 + 31, anchor='w', text=gon(state), font=('Consolas', 11, 'bold'), fill=INK)
+
+    def csp_dau(self):
+        return {'assignment': {}, 'domains': self.problem.domains, 'xet': [], 'dem': '', 'mo_ta': ''}
+
+    def ve_csp(self, state):
+        cv = self.canvas
+        cv.delete('all')
+        neighbors = self.problem.neighbors
+        assignment = state['assignment']
+        xet = state['xet']
+        for var in neighbors:
+            for n in neighbors[var]:
+                cv.create_line(*VI_TRI[var], *VI_TRI[n], fill='#9a9ca2', width=2)
+        if len(xet) == 2:
+            cv.create_line(*VI_TRI[xet[0]], *VI_TRI[xet[1]], fill=BTN_DAM, width=5)
+        for var in neighbors:
+            x, y = VI_TRI[var]
+            mau, chu = 'white', INK
+            if var in assignment:
+                mau, chu = MAU[assignment[var]], 'white'
+            day = 4 if var in xet else 2
+            cv.create_oval(x - 26, y - 26, x + 26, y + 26, fill=mau, outline=BTN_DAM if var in xet else BTN, width=day)
+            cv.create_text(x, y, text=var, font=(FONT, 12, 'bold'), fill=chu)
+            mien = [assignment[var]] if var in assignment else state['domains'][var]
+            chu_mien = cv.create_text(x, y + 38, text=gon_mien(mien), font=('Consolas', 11), fill=INK)
+            nen = cv.create_rectangle(cv.bbox(chu_mien), fill=CARD, outline='')
+            cv.tag_raise(chu_mien, nen)
+        if 'A' in neighbors:
+            rang_buoc = 'Ràng buộc: A < B, B < K, A ≠ K'
+        else:
+            rang_buoc = 'Ràng buộc: hai vùng kề nhau khác màu (R, G, B)'
+        cv.create_text(220, 366, text=rang_buoc, font=(FONT, 10), fill=MUTED)
 
     def ve_puzzle(self, state):
         cv = self.canvas
@@ -431,6 +479,10 @@ class App:
             dau = None
             self.problem = BeliefVacuumProblem(BELIEF_CASES[self.belief_case.get()])
             self.ve(self.problem.initial)
+        elif ten in CSP:
+            dau = None
+            self.problem = ABKProblem() if ten == 'AC-3' else MapProblem()
+            self.ve(self.csp_dau())
         else:
             dau = None
             if ten_bai != BAI_HUT_BUI:
@@ -451,6 +503,8 @@ class App:
                 ket_qua = LOCAL['Annealing'](problem, log=log)
             elif ten == 'Belief state':
                 ket_qua = COMPLEX['Belief state'](problem, log)
+            elif ten in CSP:
+                ket_qua = CSP[ten](problem, log)
             else:
                 ket_qua = COMPLEX['AND-OR'](problem)
             return ket_qua, log, (time.perf_counter() - t0) * 1000
@@ -466,7 +520,15 @@ class App:
             return
         self.hien_khung(True)
         self.lbl_nodes.config(text='Số vòng: %d' % len(log))
-        if ten == 'Belief state':
+        so_vong = len(log)
+        if ten in CSP:
+            so_vong = len(log) - 1
+            self.lbl_nodes.config(text='Số vòng: %d' % so_vong)
+            if ten == 'AC-3':
+                cot, hang, states, ket = self.bang_ac3(ket_qua, log)
+            else:
+                cot, hang, states, ket = self.bang_bt(ket_qua, log)
+        elif ten == 'Belief state':
             ten_belief = {}
 
             def dat_ten(b):
@@ -543,9 +605,49 @@ class App:
         self.actions = [''] * (len(states) - 1)
         self.costs = [0] * len(states)
         self.bang_mode = True
-        self.status.config(text='%s: %d vòng, %s' % (ten, len(log), ket))
+        self.status.config(text='%s: %d vòng, %s' % (ten, so_vong, ket))
         self.goto(0)
         self.play()
+
+    def bang_bt(self, ket_qua, log):
+        cot = [('bien', 'Biến', 50), ('gia_tri', 'Giá trị thử', 85), ('kq', 'Kết quả', 85), ('assignment', 'Assignment', 310), ('mien', 'Miền các biến', 520)]
+        hang = []
+        states = []
+        for var, value, kq, assignment, domains in log:
+            cot_gan = ', '.join('%s=%s' % (v, assignment[v]) for v in assignment)
+            cot_mien = '  '.join('%s%s' % (v, gon_mien([assignment[v]] if v in assignment else domains[v])) for v in domains)
+            hang.append((var or '-', value or '-', kq, '{' + cot_gan + '}', cot_mien))
+            mo_ta = 'Bắt đầu' if var is None else 'Thử %s = %s: %s' % (var, value, kq)
+            states.append({'assignment': assignment, 'domains': domains, 'xet': [var],
+                           'dem': 'Đã gán: %d / %d biến' % (len(assignment), len(domains)), 'mo_ta': mo_ta})
+        if ket_qua == 'failure':
+            ket = 'failure'
+        else:
+            ket = ', '.join('%s=%s' % (v, ket_qua[v]) for v in ket_qua)
+        return cot, hang, states, ket
+
+    def bang_ac3(self, ket_qua, log):
+        cot = [('cung', 'Cung đang xét', 105), ('xoa', 'Giá trị bị xóa', 100), ('a', 'D(A)', 65), ('b', 'D(B)', 65), ('k', 'D(K)', 65), ('queue', 'Queue', 330)]
+        hang = []
+        states = []
+        for cung, xoa, domains, queue in log:
+            ten_cung = '-' if cung is None else '(%s,%s)' % cung
+            cot_xoa = ', '.join(str(x) for x in xoa) or '-'
+            hang.append((ten_cung, cot_xoa, gon_mien(domains['A']), gon_mien(domains['B']), gon_mien(domains['K']),
+                         ' '.join('(%s,%s)' % c for c in queue) or 'rỗng'))
+            if cung is None:
+                mo_ta = 'Bắt đầu'
+            elif xoa:
+                mo_ta = 'Xét cung %s: xóa %s khỏi D(%s)' % (ten_cung, cot_xoa, cung[0])
+            else:
+                mo_ta = 'Xét cung %s: không xóa gì' % ten_cung
+            states.append({'assignment': {}, 'domains': domains, 'xet': cung or [],
+                           'dem': 'Số cung trong queue: %d' % len(queue), 'mo_ta': mo_ta})
+        if [] in ket_qua.values():
+            ket = 'vô nghiệm'
+        else:
+            ket = ', '.join('%s=%s' % (v, ket_qua[v]) for v in ket_qua)
+        return cot, hang, states, ket
 
     def hien_and_or(self, ket_qua):
         self.lbl_step.config(text='')
@@ -610,6 +712,15 @@ class App:
         self.ve(self.states[i])
         tong = len(self.actions)
         self.lbl_step.config(text='Bước: %d / %d' % (i, tong))
+        if self.bang_mode and isinstance(self.states[i], dict):
+            ket = '   (kết thúc)' if i == tong else ''
+            self.lbl_cost.config(text=self.states[i]['dem'])
+            self.lbl_action.config(text=self.states[i]['mo_ta'] + ket)
+            hang = self.tree.get_children()
+            if not tu_danh_sach:
+                self.tree.selection_set(hang[i])
+            self.tree.see(hang[i])
+            return
         if self.bang_mode and self.ten_belief:
             b = self.states[i]
             self.lbl_cost.config(text='Số trạng thái trong belief: %d' % len(b))

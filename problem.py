@@ -200,6 +200,48 @@ BELIEF_CASES = {
 }
 
 
+class MapProblem:
+    def __init__(self):
+        self.variables = ['WA', 'NT', 'SA', 'Q', 'NSW', 'V', 'T']
+        self.domains = {var: ['R', 'G', 'B'] for var in self.variables}
+        self.neighbors = {
+            'WA': ['NT', 'SA'],
+            'NT': ['WA', 'SA', 'Q'],
+            'SA': ['WA', 'NT', 'Q', 'NSW', 'V'],
+            'Q': ['NT', 'SA', 'NSW'],
+            'NSW': ['SA', 'Q', 'V'],
+            'V': ['SA', 'NSW'],
+            'T': []
+        }
+
+    def is_complete(self, assignment):
+        return len(assignment) == len(self.variables)
+
+    def is_consistent(self, var, value, assignment):
+        for n in self.neighbors[var]:
+            if n in assignment and assignment[n] == value:
+                return False
+        return True
+
+
+class ABKProblem:
+    def __init__(self):
+        self.domains = {'A': [1, 2, 3], 'B': [1, 2, 3], 'K': [2, 3]}
+        self.arcs = [('A', 'B'), ('B', 'A'), ('B', 'K'), ('K', 'B'), ('A', 'K'), ('K', 'A')]
+        self.neighbors = {'A': ['B', 'K'], 'B': ['A', 'K'], 'K': ['B', 'A']}
+
+    def is_consistent(self, xi, x, xj, y):
+        if xi == 'A' and xj == 'B':
+            return x < y
+        if xi == 'B' and xj == 'A':
+            return y < x
+        if xi == 'B' and xj == 'K':
+            return x < y
+        if xi == 'K' and xj == 'B':
+            return y < x
+        return x != y
+
+
 PROBLEMS = {
     'Máy hút bụi 2 phòng A/B': (VacuumProblem, VACUUM_CASES),
     '8 Puzzle': (EightPuzzleProblem, PUZZLE_CASES),
